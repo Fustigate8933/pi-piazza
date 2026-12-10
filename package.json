@@ -1,0 +1,31 @@
+{
+  "name": "pi-piazza",
+  "version": "0.1.0",
+  "description": "Pi extension for Piazza course forum browsing with credential management",
+  "keywords": ["pi-package", "piazza", "mcp"],
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc --watch"
+  },
+  "pi": {
+    "extensions": ["./dist/index.js"]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "^0.79.0",
+    "@types/node": "^22.0.0",
+    "typebox": "^1.1.0",
+    "typescript": "^5.6.0"
+  }
+}
