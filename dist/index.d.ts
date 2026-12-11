@@ -7,8 +7,8 @@
  * The piazza-mcp server (https://github.com/smchase/piazza-mcp) provides read-only
  * access to Piazza forums through MCP tools.
  *
- * Note: Due to version constraints, this extension manages credentials but requires
- * manual MCP server configuration. See README for setup instructions.
+ * The extension registers the MCP server at runtime with
+ * `pi.registerMcpServer()` (Pi 1.9.1+), so users never edit mcp.json manually.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 export default function piazzaExtension(pi: ExtensionAPI): void;

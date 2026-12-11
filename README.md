@@ -8,8 +8,8 @@ Pi extension for browsing Piazza course forums with credential management and MC
 
 **Features:**
 - `/piazza-login`: Securely store Piazza credentials
-- `/piazza-logout`: Remove stored credentials and disable the MCP server
-- Automatic MCP server registration when credentials are present
+- `/piazza-logout`: Remove stored credentials and unregister the MCP server
+- Automatic MCP server registration when credentials are present (no manual `mcp.json` editing)
 - Read-only access to Piazza forums (list classes, search posts, get post details)
 - Credentials stored with 600 permissions in `~/.pi/agent/piazza-auth.json`
 
@@ -39,37 +39,15 @@ pi install ./
 
 ## Prerequisites
 
-- Pi coding agent installed
+- Pi coding agent 1.9.1 or later (the extension relies on `pi.registerMcpServer()`)
 - `uv` or `uvx` installed (for running the piazza-mcp Python server)
 - Piazza account with forum access
 
-The extension will automatically invoke `uvx piazza-mcp@latest`, which downloads and runs the Python MCP server on demand.
+The extension invokes `uvx piazza-mcp@latest`, which downloads and runs the Python MCP server on demand.
 
 ## Usage
 
-### 1. Configure the MCP server
-
-After installing the extension, add the Piazza MCP server to `~/.pi/agent/mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "piazza": {
-      "command": "bash",
-      "args": ["-c", "source ~/.pi/agent/piazza-env.sh 2>/dev/null && uvx piazza-mcp@latest"],
-      "description": "Browse Piazza course forums (read-only)",
-      "exposure": "codemode",
-      "enabled": false
-    }
-  }
-}
-```
-
-The extension will create `~/.pi/agent/piazza-env.sh` when you log in, which contains your credentials as environment variables.
-
-**Important:** Set `"enabled": false` initially. Enable it after logging in by changing it to `true` and running `/reload`.
-
-### 2. Log in to Piazza
+### 1. Log in to Piazza
 
 ```
 /piazza-login
@@ -79,11 +57,11 @@ You'll be prompted for:
 - Your Piazza email
 - Your Piazza password
 
-**Note:** Pi's current extension API does not support masked password input. The password will be visible during typing. It is stored securely in `~/.pi/agent/piazza-auth.json` with 600 permissions (readable only by you) and also written to `~/.pi/agent/piazza-env.sh` for the MCP server to source.
+**Note:** Pi's extension API does not support masked password input. The password will be visible during typing. It is stored in `~/.pi/agent/piazza-auth.json` with 600 permissions (readable only by you).
 
-After logging in, enable the MCP server in `~/.pi/agent/mcp.json` by setting `"enabled": true`, then run `/reload`.
+After logging in, the Piazza MCP server is registered automatically and the tools are available immediately — no manual file editing and no `/reload` required.
 
-### 3. Use Piazza tools
+### 2. Use Piazza tools
 
 Once logged in, the following MCP tools become available via codemode:
 
@@ -105,37 +83,38 @@ await tools.mcp__piazza__set_class({ class_id: "abc123" });
 const results = await tools.mcp__piazza__search_posts({ query: "homework" });
 ```
 
-### 4. Log out
+### 3. Log out
 
 ```
 /piazza-logout
 ```
 
-This removes stored credentials and the env script. Disable the MCP server in `~/.pi/agent/mcp.json` by setting `"enabled": false` or removing the entry, then run `/reload`.
+This unregisters the MCP server and removes the stored credentials. Piazza tools are no longer available.
 
 ## Security
 
 - Credentials are stored in plaintext at `~/.pi/agent/piazza-auth.json` with 600 permissions (owner read/write only)
-- Credentials are also written to `~/.pi/agent/piazza-env.sh` (600 permissions) which the MCP server sources
 - This mirrors Pi's own credential storage model in `~/.pi/agent/models.json` and `~/.pi/agent/auth.json`
-- Both credential files are excluded from git via `.gitignore`
+- The credentials file is excluded from git via `.gitignore`
 - Passwords are never logged, printed to the terminal, or included in tool outputs
 - The piazza-mcp server is read-only: no posting or modification of Piazza content
 
-**Warning:** Masked password input is not currently supported by Pi's extension API. During `/piazza-login`, your password will be visible while typing. If this is a concern, manually edit `~/.pi/agent/piazza-env.sh` after installation or wait for masked input support in future Pi versions.
+**Warning:** Masked password input is not currently supported by Pi's extension API. During `/piazza-login`, your password will be visible while typing. If this is a concern, wait for masked input support in future Pi versions.
 
 ## MCP Server Details
 
-This extension manages credentials for the [piazza-mcp](https://github.com/smchase/piazza-mcp) Python package (v0.1.2+), which provides:
+This extension registers the [piazza-mcp](https://github.com/smchase/piazza-mcp) Python package (v0.1.2+), which provides:
 
-- **Command:** `uvx piazza-mcp@latest` (via bash wrapper to source credentials)
-- **Environment variables:** `PIAZZA_EMAIL`, `PIAZZA_PASSWORD` (sourced from `~/.pi/agent/piazza-env.sh`)
+- **Command:** `uvx piazza-mcp@latest`
+- **Environment variables:** `PIAZZA_EMAIL`, `PIAZZA_PASSWORD` (passed directly to the server process)
 - **Tools:** list_classes, set_class, search_posts, get_post
 - **Mode:** Read-only (no posting capabilities)
 
-The server is configured with `exposure: "codemode"` so tools are available to codemode scripts but not directly in the system prompt.
+The server is registered with `exposure: "codemode"` so tools are available to codemode scripts but not directly in the system prompt.
 
-**Manual setup required:** Due to Pi version constraints (this extension targets Pi 0.79.x), automatic MCP server registration is not available. You must manually add the server configuration to `~/.pi/agent/mcp.json` as shown in the Usage section.
+**Automatic registration:** On Pi 1.9.1+, the extension uses `pi.registerMcpServer()` to register the server at session start and after `/piazza-login`. No manual `mcp.json` entry is required.
+
+**Note on stale config:** If a server named `piazza` already exists in `~/.pi/agent/mcp.json` from an older setup, it takes precedence over the extension's auto-registration and can be removed.
 
 ## Development
 
@@ -158,18 +137,19 @@ pi -e ./dist/index.js
 **Server won't connect:**
 - Verify `uv` or `uvx` is installed: `which uvx`
 - Check credentials are valid by logging into Piazza web interface
-- Run `pi mcp list` to see server status
+- Run `/mcp` in a Pi session to see server status
 - Check `~/.pi/agent/mcp.log` for connection errors
 
 **Credentials not persisting:**
 - Ensure `~/.pi/agent` directory exists and is writable
 - Check file permissions: `ls -la ~/.pi/agent/piazza-auth.json` should show `-rw-------`
-- Check env script: `ls -la ~/.pi/agent/piazza-env.sh` should also show `-rw-------`
 
 **Tools not appearing:**
-- Verify server is registered: `/mcp` in Pi session
+- Run `/piazza-login` (no `/reload` needed on Pi 1.9.1+)
+- Verify server is registered: `/mcp` in a Pi session
 - Check server state shows as "connected"
 - Try `/piazza-logout` then `/piazza-login` again
+- Remove any stale `piazza` entry from `~/.pi/agent/mcp.json` that would override auto-registration
 
 ## License
 

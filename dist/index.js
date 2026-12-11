@@ -7,13 +7,15 @@
  * The piazza-mcp server (https://github.com/smchase/piazza-mcp) provides read-only
  * access to Piazza forums through MCP tools.
  *
- * Note: Due to version constraints, this extension manages credentials but requires
- * manual MCP server configuration. See README for setup instructions.
+ * The extension registers the MCP server at runtime with
+ * `pi.registerMcpServer()` (Pi 1.9.1+), so users never edit mcp.json manually.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
 const CREDS_FILE = path.join(os.homedir(), ".pi", "agent", "piazza-auth.json");
+const SERVER_NAME = "piazza";
+const SERVER_DESCRIPTION = "Browse Piazza course forums (read-only)";
 /**
  * Load credentials from the auth file
  */
@@ -26,7 +28,7 @@ function loadCredentials() {
         return JSON.parse(content);
     }
     catch (error) {
-        console.error("[pi-piazza] Failed to load credentials:", error);
+        console.warn("[pi-piazza] Failed to load credentials:", error);
         return null;
     }
 }
@@ -59,39 +61,56 @@ function deleteCredentials() {
     }
 }
 /**
- * Write environment variables to a shell script that can be sourced
+ * Register the Piazza MCP server with the stored credentials.
+ *
+ * Reads ~/.pi/agent/piazza-auth.json and registers a stdio MCP server that runs
+ * `uvx piazza-mcp@latest` with PIAZZA_EMAIL / PIAZZA_PASSWORD in its environment.
+ * Missing/invalid credentials or a registration error are logged as a warning and
+ * never crash the session; Piazza simply stays unavailable until /piazza-login.
+ *
+ * Returns true when the server was registered, false otherwise.
  */
-function writeEnvScript(creds) {
-    const envScript = path.join(os.homedir(), ".pi", "agent", "piazza-env.sh");
+function registerPiazzaMcpServer(pi) {
     try {
-        const content = `#!/bin/bash\nexport PIAZZA_EMAIL="${creds.email.replace(/"/g, '\\"')}"\nexport PIAZZA_PASSWORD="${creds.password.replace(/"/g, '\\"')}"\n`;
-        fs.writeFileSync(envScript, content, { mode: 0o600 });
+        const creds = loadCredentials();
+        if (!creds || !creds.email || !creds.password) {
+            console.warn("[pi-piazza] No valid Piazza credentials found. Run /piazza-login to enable Piazza tools.");
+            return false;
+        }
+        pi.registerMcpServer(SERVER_NAME, {
+            command: "uvx",
+            args: ["piazza-mcp@latest"],
+            env: {
+                PIAZZA_EMAIL: creds.email,
+                PIAZZA_PASSWORD: creds.password,
+            },
+            exposure: "codemode",
+            description: SERVER_DESCRIPTION,
+        });
+        return true;
     }
     catch (error) {
-        throw new Error(`Failed to write env script: ${error}`);
+        console.warn(`[pi-piazza] Failed to register Piazza MCP server: ${error instanceof Error ? error.message : String(error)}`);
+        return false;
     }
 }
 /**
- * Delete the environment script
+ * Unregister the Piazza MCP server if it is registered. Never throws.
  */
-function deleteEnvScript() {
-    const envScript = path.join(os.homedir(), ".pi", "agent", "piazza-env.sh");
+function unregisterPiazzaMcpServer(pi) {
     try {
-        if (fs.existsSync(envScript)) {
-            fs.unlinkSync(envScript);
-        }
+        pi.unregisterMcpServer(SERVER_NAME);
     }
     catch (error) {
-        // Best effort
-        console.error("[pi-piazza] Failed to delete env script:", error);
+        console.warn(`[pi-piazza] Failed to unregister Piazza MCP server: ${error instanceof Error ? error.message : String(error)}`);
     }
 }
 export default function piazzaExtension(pi) {
-    // On session start, check for existing credentials
+    // On session start, register the server if credentials exist. Servers
+    // registered during load connect when the session starts.
     pi.on("session_start", async (_event, ctx) => {
-        const creds = loadCredentials();
-        if (creds) {
-            ctx.ui.notify("Piazza credentials loaded. Ensure MCP server is configured (see README)", "info");
+        if (registerPiazzaMcpServer(pi)) {
+            ctx.ui.notify("Piazza MCP server registered. Piazza tools are available.", "info");
         }
     });
     // Register /piazza-login command
@@ -118,8 +137,10 @@ export default function piazzaExtension(pi) {
                     password: password.trim(),
                 };
                 saveCredentials(creds);
-                writeEnvScript(creds);
-                ctx.ui.notify("Piazza credentials saved. Configure the MCP server in ~/.pi/agent/mcp.json (see README). Then run /reload.", "info");
+                // Re-register so the new credentials apply immediately, without /reload.
+                unregisterPiazzaMcpServer(pi);
+                registerPiazzaMcpServer(pi);
+                ctx.ui.notify("Piazza credentials saved. Piazza tools are available immediately.", "info");
             }
             catch (error) {
                 ctx.ui.notify(`Login failed: ${error instanceof Error ? error.message : String(error)}`, "error");
@@ -131,10 +152,10 @@ export default function piazzaExtension(pi) {
         description: "Log out of Piazza and remove stored credentials",
         handler: async (_args, ctx) => {
             try {
-                // Delete credentials and env script
+                // Unregister the server and delete credentials
+                unregisterPiazzaMcpServer(pi);
                 deleteCredentials();
-                deleteEnvScript();
-                ctx.ui.notify("Piazza credentials removed. Remove or disable the MCP server in ~/.pi/agent/mcp.json if no longer needed.", "info");
+                ctx.ui.notify("Piazza logged out. Credentials removed and MCP server unregistered.", "info");
             }
             catch (error) {
                 ctx.ui.notify(`Logout failed: ${error instanceof Error ? error.message : String(error)}`, "error");
